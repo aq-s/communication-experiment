@@ -1,0 +1,970 @@
+import csv
+from datetime import datetime
+import io
+import os
+import time
+from google import genai
+import pandas as pd
+import streamlit as st
+
+# --- 設定 ---
+DEBUG_MODE = False  # 本番APIを使うため False に設定
+
+
+def get_gemini_api_key():
+  """Streamlit Secrets または環境変数からAPIキーを取得する"""
+  try:
+    if "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"]:
+      return st.secrets["GEMINI_API_KEY"]
+  except Exception:
+    pass
+  return os.environ.get("GEMINI_API_KEY", "")
+
+
+API_KEY = get_gemini_api_key()
+
+# クライアントの初期化（一番上で確実に定義する）
+try:
+  client = genai.Client(api_key=API_KEY) if API_KEY else None
+except Exception:
+  client = None
+
+st.set_page_config(
+    page_title="比較実験システム",
+    layout="centered",
+)
+
+# --- サイドバー（実験管理メニュー） ---
+with st.sidebar:
+  st.header("🛠️ 実験管理メニュー")
+  st.write("研究・実験用のデータ管理を行います。")
+
+  if not API_KEY:
+    st.warning(
+        "APIキーが未設定です。Streamlit Community Cloud の "
+        "Settings > Secrets に `GEMINI_API_KEY` を設定してください。"
+    )
+
+  # モデル確認用ボタン
+  if st.button("🔍 利用可能モデル一覧を確認"):
+    if client:
+      try:
+        models = client.models.list()
+        for m in models:
+          st.write(m.name)
+      except Exception as e:
+        st.error(f"モデル一覧の取得に失敗: {e}")
+    else:
+      st.error("clientが初期化されていません。APIキーを確認してください。")
+
+  csv_file = "experiment_results.csv"
+  if os.path.exists(csv_file):
+    df_existing = pd.read_csv(csv_file, encoding="utf-8-sig")
+    st.info(f"現在の蓄積データ数: {len(df_existing)} 件")
+
+    with open(csv_file, "rb") as f:
+      st.download_button(
+          label="📥 蓄積CSVをダウンロード",
+          data=f,
+          file_name="experiment_results.csv",
+          mime="text/csv",
+          key="sidebar_download",
+      )
+
+    st.write("---")
+    confirm_reset = st.checkbox("蓄積データをリセットする権利を有効化")
+    if confirm_reset:
+      if st.button("⚠️ データを完全に削除（初期化）する", type="primary"):
+        os.remove(csv_file)
+        st.success("実験データをリセットしました！")
+        st.rerun()
+  else:
+    st.caption("※各自のPCから実行する場合は、完了画面のダウンロードボタンからCSVを提出してください。")
+
+
+st.title("比較実験システム")
+
+
+# --- 被験者IDの初期値用関数 ---
+def get_default_participant_id():
+  csv_path = "experiment_results.csv"
+  if not os.path.exists(csv_path):
+    return "P01"
+  try:
+    df_tmp = pd.read_csv(csv_path, encoding="utf-8-sig")
+    if len(df_tmp) == 0:
+      return "P01"
+    if "被験者ID" in df_tmp.columns:
+      nums = (
+          df_tmp["被験者ID"]
+          .astype(str)
+          .str.extract(r"(\d+)")[0]
+          .dropna()
+          .astype(int)
+      )
+      if len(nums) > 0:
+        return f"P{nums.max() + 1:02d}"
+    return f"P{len(df_tmp) + 1:02d}"
+  except Exception:
+    return "P01"
+
+
+# --- 状態の初期化 ---
+if "stage" not in st.session_state:
+  st.session_state.stage = "start"
+
+if "experiment_order" not in st.session_state:
+  st.session_state.experiment_order = "app_first"
+
+if "ai_habit" not in st.session_state:
+  st.session_state.ai_habit = 3
+
+if "reason_fragments" not in st.session_state:
+  st.session_state.reason_fragments = []
+if "other_fragments" not in st.session_state:
+  st.session_state.other_fragments = []
+if "target" not in st.session_state:
+  st.session_state.target = ""
+if "requirement" not in st.session_state:
+  st.session_state.requirement = ""
+
+if "reason_counter" not in st.session_state:
+  st.session_state.reason_counter = 0
+if "other_counter" not in st.session_state:
+  st.session_state.other_counter = 0
+
+if "start_time" not in st.session_state:
+  st.session_state.start_time = None
+
+if "participant_id" not in st.session_state:
+  st.session_state.participant_id = get_default_participant_id()
+
+# 【システムあり用データ】
+if "app_time_sec" not in st.session_state:
+  st.session_state.app_time_sec = 0
+if "app_result_text" not in st.session_state:
+  st.session_state.app_result_text = ""
+if "app_surveys" not in st.session_state:
+  st.session_state.app_surveys = {}
+
+# 【システムなし（自由記述・AIチャット）用データ】
+if "control_time_sec" not in st.session_state:
+  st.session_state.control_time_sec = 0
+if "control_chat_history" not in st.session_state:
+  st.session_state.control_chat_history = []
+if "control_result_text" not in st.session_state:
+  st.session_state.control_result_text = ""
+if "control_surveys" not in st.session_state:
+  st.session_state.control_surveys = {}
+
+# app_result 用の修正履歴・修正モード
+if "app_revision_history" not in st.session_state:
+  st.session_state.app_revision_history = []
+if "is_revising_app_text" not in st.session_state:
+  st.session_state.is_revising_app_text = False
+
+# 提出用CSVの保持
+if "result_csv_bytes" not in st.session_state:
+  st.session_state.result_csv_bytes = None
+if "result_csv_filename" not in st.session_state:
+  st.session_state.result_csv_filename = ""
+
+
+# --- API呼び出し用関数 ---
+def get_ai_response(prompt):
+  if DEBUG_MODE:
+    return (
+        "【デバッグモード】AIが以下のプロンプトを受け取りました：\n\n"
+        + prompt
+    )
+  else:
+    if client is None:
+      return "エラー: clientが初期化されていません。APIキーを確認してください。"
+
+    max_retries = 3
+    wait_sec = 2
+    for attempt in range(max_retries):
+      try:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash", contents=prompt
+        )
+        return response.text
+      except Exception as e:
+        if "503" in str(e) or "UNAVAILABLE" in str(e):
+          if attempt < max_retries - 1:
+            time.sleep(wait_sec)
+            wait_sec *= 2
+            continue
+        return f"APIエラーが発生しました: {e}"
+
+
+# =========================================================
+# ステップ0: スタート画面（実験順序の選択 ＆ 事前アンケート）
+# =========================================================
+if st.session_state.stage == "start":
+  st.subheader("実験へのご協力ありがとうございます")
+  st.info(
+      "本実験では、「システムあり（構造化入力支援）」と「システムなし（自由記述＆AIチャット利用可）」の2つの条件で文章作成を行っていただきます。"
+  )
+
+  # 被験者ID入力欄（指示されたIDを入力するか、初期値のまま進めます）
+  participant_id_input = st.text_input(
+      "被験者ID（実験者から指定されたIDを入力してください）",
+      value=st.session_state.participant_id,
+      key="participant_id_input",
+  )
+  st.session_state.participant_id = (
+      participant_id_input.strip() or get_default_participant_id()
+  )
+
+  order_choice = st.radio(
+      "今回の実験実施順序を選択してください（指示された順序を選んでください）：",
+      [
+          "① システムあり ➔ システムなし の順で実施",
+          "② システムなし ➔ システムあり の順で実施",
+      ],
+      index=0 if st.session_state.experiment_order == "app_first" else 1,
+  )
+
+  if "システムあり ➔ システムなし" in order_choice:
+    st.session_state.experiment_order = "app_first"
+  else:
+    st.session_state.experiment_order = "control_first"
+
+  st.write("---")
+
+  st.subheader("事前アンケート：AI利用習慣について")
+  ai_habit_input = st.radio(
+      "Q. 日常生活や学業における「生成AI（ChatGPT, Geminiなど）」の利用頻度について、最も当てはまるものを選んでください。",
+      options=[1, 2, 3, 4, 5],
+      format_func=lambda x: {
+          1: "1: まったく利用したことがない",
+          2: "2: ほとんど利用しない",
+          3: "3: 月に数回程度利用する",
+          4: "4: 週に2〜3回程度利用する",
+          5: "5: ほぼ毎日利用している",
+      }[x],
+      index=2,
+  )
+  st.session_state.ai_habit = ai_habit_input
+
+  st.write("---")
+
+  if st.button(
+      "▶️ 次へ進む（お題の確認へ）", type="primary", use_container_width=True
+  ):
+    if st.session_state.experiment_order == "app_first":
+      st.session_state.stage = "app_ready"
+    else:
+      st.session_state.stage = "control_ready"
+    st.rerun()
+
+
+# =========================================================
+# 【条件A】システムあり：お題読み込み・開始待機フェーズ
+# =========================================================
+elif st.session_state.stage == "app_ready":
+  step_label = (
+      "【1/2】" if st.session_state.experiment_order == "app_first" else "【2/2】"
+  )
+  st.subheader(f"{step_label} 提案手法（システムあり条件）の準備")
+  st.warning("⏳ まだ時間計測は始まっていません。")
+  st.info(
+      "提示される「お題」をよく読んで、状況と目的をしっかり理解してください。\n\n"
+      "内容を理解し、作成を始める準備が整ったら下のボタンを押してください（押した瞬間から時間計測が始まります）。"
+  )
+
+  if st.button(
+      "⏱️ お題を理解したので文章作成を開始する",
+      type="primary",
+      use_container_width=True,
+  ):
+    st.session_state.start_time = time.time()
+    st.session_state.stage = "app_input"
+    st.rerun()
+
+
+# =========================================================
+# 【条件A】システムあり：入力フェーズ
+# =========================================================
+elif st.session_state.stage == "app_input":
+  step_label = (
+      "【1/2】" if st.session_state.experiment_order == "app_first" else "【2/2】"
+  )
+  st.subheader(f"{step_label} 情報の構造的入力（システムあり条件）")
+
+  if st.session_state.start_time is not None:
+    current_elapsed = int(time.time() - st.session_state.start_time)
+    st.success(
+        f"⏱️ 計測中...（経過時間: {current_elapsed // 60} 分"
+        f" {current_elapsed % 60} 秒）"
+    )
+
+  user_role = st.selectbox(
+      "あなたの立場を選んでください",
+      ["大学生", "社会人", "大学院生・研究者", "アルバイト・パート", "その他"],
+      key="app_role_select",
+  )
+
+  if user_role == "その他":
+    user_role_custom = st.text_input(
+        "具体的な立場を入力してください", key="app_role_custom"
+    )
+    current_role = user_role_custom if user_role_custom else "一般"
+  else:
+    current_role = user_role
+  st.session_state.current_role = current_role
+
+  mode = st.radio(
+      "送信手段を選んでください",
+      ["チャット（LINEなど）", "メール"],
+      key="app_mode_selection",
+  )
+  st.session_state.mode = mode
+
+  target = st.text_input(
+      "相手",
+      value=st.session_state.target,
+      key="app_target_input",
+  )
+  st.session_state.target = target
+
+  requirement = st.text_input(
+      "要件",
+      value=st.session_state.requirement,
+      key="app_req_input",
+  )
+  st.session_state.requirement = requirement
+
+  st.write("---")
+
+  reason_key = f"reason_input_{st.session_state.reason_counter}"
+
+  def add_reason_from_key():
+    val = st.session_state.get(reason_key, "").strip()
+    if val:
+      st.session_state.reason_fragments.append(val)
+      st.session_state.reason_counter += 1
+
+  st.text_input(
+      "理由や背景（入力後 Enter キーまたは下のボタンで追加）",
+      key=reason_key,
+      on_change=add_reason_from_key,
+  )
+  if st.button("理由を追加", key="add_reason_btn"):
+    add_reason_from_key()
+    st.rerun()
+
+  for i, fragment in enumerate(st.session_state.reason_fragments):
+    col1, col2 = st.columns([0.9, 0.1])
+    col1.info(f"【理由】{fragment}")
+    if col2.button("×", key=f"del_reason_{i}"):
+      st.session_state.reason_fragments.pop(i)
+      st.rerun()
+
+  st.write("---")
+
+  other_key = f"other_input_{st.session_state.other_counter}"
+
+  def add_other_from_key():
+    val = st.session_state.get(other_key, "").strip()
+    if val:
+      st.session_state.other_fragments.append(val)
+      st.session_state.other_counter += 1
+
+  st.text_input(
+      "その他（入力後 Enter キーまたは下のボタンで追加）",
+      key=other_key,
+      on_change=add_other_from_key,
+  )
+  if st.button("その他を追加", key="add_other_btn"):
+    add_other_from_key()
+    st.rerun()
+
+  for i, fragment in enumerate(st.session_state.other_fragments):
+    col1, col2 = st.columns([0.9, 0.1])
+    col1.info(f"【その他】{fragment}")
+    if col2.button("×", key=f"del_other_{i}"):
+      st.session_state.other_fragments.pop(i)
+      st.rerun()
+
+  st.write("---")
+
+  if st.button("文章を生成する", key="generate_btn"):
+    all_reasons = ", ".join(
+        [f"【理由】{r}" for r in st.session_state.reason_fragments]
+    )
+    all_others = ", ".join(
+        [f"【その他】{o}" for o in st.session_state.other_fragments]
+    )
+    combined_fragments = f"{all_reasons}, {all_others}".strip(", ")
+    st.session_state.combined_fragments_str = combined_fragments
+
+    if st.session_state.mode == "メール":
+      instructions = (
+          "件名を含め、ビジネスメールの形式（宛名・挨拶・本文・結び）で作成してください。"
+      )
+    else:
+      instructions = (
+          "件名は不要です。チャットツールに適した、簡潔かつ相手との距離感に合わせたメッセージを作成してください。"
+      )
+
+    initial_prompt = f"""
+        あなたはプロの文章構成アドバイザーです。以下の構造化された情報を元に文章を作成してください。
+        
+        ユーザーの立場: {current_role}
+        送信手段: {st.session_state.mode}
+        相手: {st.session_state.target}
+        要件: {st.session_state.requirement}
+        補足・詳細情報: {combined_fragments}
+        
+        指示: {instructions}
+        """
+
+    with st.spinner("Gemini APIで文章を生成中..."):
+      st.session_state.app_result_text = get_ai_response(initial_prompt)
+    st.session_state.stage = "app_result"
+    st.rerun()
+
+
+# =========================================================
+# 【条件A】システムあり：結果表示・文章修正フェーズ
+# =========================================================
+elif st.session_state.stage == "app_result":
+  step_label = (
+      "【1/2】" if st.session_state.experiment_order == "app_first" else "【2/2】"
+  )
+  st.subheader(f"{step_label} システムあり：生成結果の確認")
+  st.info(
+      "出力された文章を確認してください。このまま使う場合は「確定」、入力項目（理由・その他など）から直したい場合は「入力内容を変更する」、文章の表現や内容だけを直したい場合は「文章を修正する」を選んでください。"
+  )
+
+  st.markdown("#### 生成された文章")
+  st.write(st.session_state.app_result_text)
+
+  if st.session_state.app_revision_history:
+    with st.expander("これまでの文章修正の履歴を見る"):
+      for idx, rev in enumerate(st.session_state.app_revision_history, start=1):
+        st.write(f"**修正 {idx} 回目の指示：** {rev['instruction']}")
+
+  st.write("---")
+
+  if st.button(
+      "✅ この結果で確定する（システムありの計測終了＆アンケートへ）",
+      type="primary",
+      key="app_finish_btn",
+  ):
+    if st.session_state.start_time is not None:
+      elapsed = time.time() - st.session_state.start_time
+      st.session_state.app_time_sec = round(elapsed, 1)
+    st.session_state.is_revising_app_text = False
+    st.session_state.stage = "app_survey"
+    st.rerun()
+
+  st.write("")
+
+  col1, col2 = st.columns(2)
+  with col1:
+    if st.button(
+        "✏️ 入力内容を変更する（理由・その他など）",
+        key="app_back_btn",
+        use_container_width=True,
+    ):
+      st.session_state.is_revising_app_text = False
+      st.session_state.stage = "app_input"
+      st.rerun()
+
+  with col2:
+    if st.button(
+        "🔄 文章を修正する（出力文への変更指示）",
+        key="app_retry_btn",
+        use_container_width=True,
+    ):
+      st.session_state.is_revising_app_text = True
+      st.rerun()
+
+  if st.session_state.is_revising_app_text:
+    st.write("---")
+    st.markdown("#### 🔄 生成された文章への修正指示")
+    with st.form(key="app_revise_form", clear_on_submit=True):
+      revision_instruction = st.text_area(
+          "どのように修正したいですか？（例：もう少し丁寧な敬語にして、代替日の候補を入れる形にして、箇条書きを減らして等）",
+          height=90,
+      )
+      revise_submit = st.form_submit_button(
+          "修正指示を反映して文章を再生成", type="primary"
+      )
+
+    if revise_submit:
+      if revision_instruction.strip():
+        revise_prompt = f"""
+        あなたはプロの文章構成アドバイザーです。
+        以下の「現在の生成文章」を、ユーザーの「修正指示」に従って修正してください。
+        元の文脈（立場: {st.session_state.get("current_role", "")}、
+        相手: {st.session_state.get("target", "")}、
+        要件: {st.session_state.get("requirement", "")}）も踏まえて自然な文章にしてください。
+
+        【現在の生成文章】
+        {st.session_state.app_result_text}
+
+        【修正指示】
+        {revision_instruction}
+        """
+        with st.spinner("修正指示を反映して再生成中..."):
+          updated_text = get_ai_response(revise_prompt)
+
+        st.session_state.app_revision_history.append({
+            "instruction": revision_instruction,
+            "result": updated_text,
+        })
+        st.session_state.app_result_text = updated_text
+        st.session_state.is_revising_app_text = False
+        st.rerun()
+      else:
+        st.warning("修正指示を入力してください。")
+
+
+# =========================================================
+# 【条件A】システムあり：アンケートフェーズ
+# =========================================================
+elif st.session_state.stage == "app_survey":
+  step_label = (
+      "【1/2】" if st.session_state.experiment_order == "app_first" else "【2/2】"
+  )
+  st.subheader(f"{step_label} システムあり条件：利用満足度アンケート")
+  st.info(f"システムありでの作成時間: {st.session_state.app_time_sec} 秒")
+
+  as1 = st.slider(
+      "1. 文章を作る作業全体を通して、精神的な負担や疲れを感じましたか？"
+      "（1: まったく感じなかった ～ 5: 非常に強く感じた）",
+      1,
+      5,
+      3,
+      key="as1",
+  )
+  as2 = st.slider(
+      "2. 何をどの順番で書くか（構成）を考えるのに、頭を悩ませましたか？"
+      "（1: まったく悩まなかった ～ 5: 非常に悩んだ）",
+      1,
+      5,
+      3,
+      key="as2",
+  )
+  as3 = st.slider(
+      "3. 相手に合った敬語やマナー、表現を選ぶことに気を使いましたか？"
+      "（1: まったく気を使わなかった ～ 5: 非常に気を使った）",
+      1,
+      5,
+      3,
+      key="as3",
+  )
+  as4 = st.slider(
+      "4. 完成した文章の内容に満足していますか？"
+      "（1: まったく満足していない ～ 5: 大変満足している）",
+      1,
+      5,
+      3,
+      key="as4",
+  )
+  as5 = st.slider(
+      "5. 相手に送る連絡文として、自然さやマナーは適切でしたか？"
+      "（1: 不適切 ～ 5: 大変適切）",
+      1,
+      5,
+      3,
+      key="as5",
+  )
+  as6 = st.slider(
+      "6. 要素を分けて入力できるこのシステムは、文章作成の助けになりましたか？"
+      "（1: まったく助けにならなかった ～ 5: 大変助けになった）",
+      1,
+      5,
+      3,
+      key="as6",
+  )
+  af = st.text_area(
+      "7. 使ってみた感想、改善点などがあれば自由にお書きください。", key="af"
+  )
+
+  if st.button(
+      "アンケートを保存して次の条件へ進む",
+      type="primary",
+      key="next_to_control_btn",
+  ):
+    st.session_state.app_surveys = {
+        "全体負担度": as1,
+        "構成負担度": as2,
+        "礼節負担度": as3,
+        "成果物満足度": as4,
+        "礼節満足度": as5,
+        "システム満足度": as6,
+        "自由記述": af,
+    }
+
+    if st.session_state.experiment_order == "app_first":
+      st.session_state.stage = "control_ready"
+    else:
+      st.session_state.stage = "final_save"
+    st.rerun()
+
+
+# =========================================================
+# 【条件B】システムなし：お題読み込み・開始待機フェーズ
+# =========================================================
+elif st.session_state.stage == "control_ready":
+  step_label = (
+      "【1/2】"
+      if st.session_state.experiment_order == "control_first"
+      else "【2/2】"
+  )
+  st.subheader(f"{step_label} 対照条件（システムなし条件）の準備")
+  st.warning("⏳ まだ時間計測は始まっていません。")
+  st.info(
+      "提示される「お題」をよく読んで、状況と目的をしっかり理解してください。\n\n"
+      "内容を理解し、作成を始める準備が整ったら下のボタンを押してください（押した瞬間から時間計測が始まります）。"
+  )
+
+  if st.button(
+      "⏱️ お題を理解したので文章作成を開始する",
+      type="primary",
+      use_container_width=True,
+  ):
+    st.session_state.start_time = time.time()
+    st.session_state.stage = "control_writing"
+    st.rerun()
+
+
+# =========================================================
+# 【条件B】システムなし（自由記述・AI利用可条件）：文章作成フェーズ
+# =========================================================
+elif st.session_state.stage == "control_writing":
+  step_label = (
+      "【1/2】"
+      if st.session_state.experiment_order == "control_first"
+      else "【2/2】"
+  )
+  st.subheader(f"{step_label} 文章作成（システムなし条件）")
+  st.info(
+      "構造化されたフォームは使用できません。上部のAIチャットで相談しながら、下部の本文作成エリアに文章をまとめてください。"
+  )
+
+  if st.session_state.start_time is not None:
+    current_elapsed = int(time.time() - st.session_state.start_time)
+    st.success(
+        f"⏱️ 計測中...（経過時間: {current_elapsed // 60} 分"
+        f" {current_elapsed % 60} 秒）"
+    )
+
+  # --- 1. 上部：AIに相談・質問するエリア ---
+  st.write("### 🤖 AI相談・チャット欄")
+  st.write("普段ブラウザ等でAIを使う感覚で質問ややり取りができます。")
+
+  chat_container = st.container(height=300)
+  with chat_container:
+    if not st.session_state.get("control_chat_history"):
+      st.info(
+          "まだやり取りはありません。下の入力欄からAIに指示を送ってください。"
+      )
+    else:
+      for chat in st.session_state.control_chat_history:
+        with st.chat_message("user"):
+          st.write(chat["prompt"])
+        with st.chat_message("assistant"):
+          st.write(chat["response"])
+
+  with st.form(key="control_chat_form", clear_on_submit=True):
+    user_input = st.text_area(
+        "AIへの指示や相談内容を入力",
+        height=80,
+    )
+    submit_btn = st.form_submit_button("AIに送信する", type="secondary")
+
+  if submit_btn and user_input:
+    if "control_chat_history" not in st.session_state:
+      st.session_state.control_chat_history = []
+
+    full_context = "これまでのやり取り:\n"
+    for chat in st.session_state.control_chat_history:
+      full_context += f"ユーザー: {chat['prompt']}\nAI: {chat['response']}\n"
+
+    current_full_prompt = f"{full_context}\n今回の指示: {user_input}"
+
+    with st.spinner("AIが回答を生成中..."):
+      ai_res = get_ai_response(current_full_prompt)
+
+    st.session_state.control_chat_history.append(
+        {"prompt": user_input, "response": ai_res}
+    )
+    st.rerun()
+
+  st.write("---")
+
+  # --- 2. 下部：本文作成・編集エリア ---
+  st.write("### 📝 本文作成エリア")
+  control_result = st.text_area(
+      "最終的な文章を直接入力・編集してください（AIの出力をコピー＆ペーストして調整することも可能です）",
+      value=st.session_state.control_result_text,
+      height=220,
+      key="control_result_area",
+  )
+  st.session_state.control_result_text = control_result
+
+  st.write("---")
+
+  if st.button(
+      "✅ システムなし文章作成を完了する",
+      type="primary",
+      key="control_done_btn",
+  ):
+    if st.session_state.start_time is not None:
+      elapsed = time.time() - st.session_state.start_time
+      st.session_state.control_time_sec = round(elapsed, 1)
+    st.session_state.control_result_text = control_result
+    st.session_state.stage = "control_survey"
+    st.rerun()
+
+
+# =========================================================
+# 【条件B】システムなし：アンケートフェーズ
+# =========================================================
+elif st.session_state.stage == "control_survey":
+  step_label = (
+      "【1/2】"
+      if st.session_state.experiment_order == "control_first"
+      else "【2/2】"
+  )
+  st.subheader(f"{step_label} システムなし条件：利用満足度アンケート")
+  st.info(f"システムなしでの作成時間: {st.session_state.control_time_sec} 秒")
+
+  cs1 = st.slider(
+      "1. 文章を作る作業全体を通して、精神的な負担や疲れを感じましたか？"
+      "（1: まったく感じなかった ～ 5: 非常に強く感じた）",
+      1,
+      5,
+      3,
+      key="cs1",
+  )
+  cs2 = st.slider(
+      "2. 何をどの順番で書くか（構成）を考えるのに、頭を悩ませましたか？"
+      "（1: まったく悩まなかった ～ 5: 非常に悩んだ）",
+      1,
+      5,
+      3,
+      key="cs2",
+  )
+  cs3 = st.slider(
+      "3. 相手に合った敬語やマナー、表現を選ぶことに気を使いましたか？"
+      "（1: まったく気を使わなかった ～ 5: 非常に気を使った）",
+      1,
+      5,
+      3,
+      key="cs3",
+  )
+  cs4 = st.slider(
+      "4. 完成した文章の内容に満足していますか？"
+      "（1: まったく満足していない ～ 5: 大変満足している）",
+      1,
+      5,
+      3,
+      key="cs4",
+  )
+  cs5 = st.slider(
+      "5. 相手に送る連絡文として、自然さやマナーは適切でしたか？"
+      "（1: 不適切 ～ 5: 大変適切）",
+      1,
+      5,
+      3,
+      key="cs5",
+  )
+  cs6 = st.slider(
+      "6. この環境（上部のAIチャットと本文作成欄）は、文章作成の助けになりましたか？"
+      "（1: まったく助けにならなかった ～ 5: 大変助けになった）",
+      1,
+      5,
+      3,
+      key="cs6",
+  )
+  ai_usage_control = st.radio(
+      "7. 【追加質問】この条件（システムなし/自由記述・AIチャット）において、AIをどのように利用しましたか？",
+      options=[1, 2, 3, 4],
+      format_func=lambda x: {
+          1: "1: AIをまったく使用しなかった（完全自力）",
+          2: "2: 少し使用した（表現の確認程度）",
+          3: "3: 下書きやたたき台を作らせ、自分で修正して仕上げた",
+          4: "4: ほぼ全文をAIに作成させ、微調整だけ行った",
+      }[x],
+      key="ai_usage_control_radio",
+  )
+  cf = st.text_area(
+      "8. 使ってみた感想、改善点などがあれば自由にお書きください。", key="cf"
+  )
+
+  if st.button(
+      "アンケートを保存して実験を完了する",
+      type="primary",
+      key="final_finish_btn",
+  ):
+    st.session_state.control_surveys = {
+        "全体負担度": cs1,
+        "構成負担度": cs2,
+        "礼節負担度": cs3,
+        "成果物満足度": cs4,
+        "礼節満足度": cs5,
+        "システム満足度": cs6,
+        "AI利用度_システムなし": ai_usage_control,
+        "自由記述": cf,
+    }
+
+    if st.session_state.experiment_order == "control_first":
+      st.session_state.stage = "app_ready"
+    else:
+      st.session_state.stage = "final_save"
+    st.rerun()
+
+
+# =========================================================
+# 最終ステップ：データ作成・CSVダウンロード ＆ 完了画面
+# =========================================================
+elif st.session_state.stage == "final_save":
+  st.subheader("🎉 すべての実験が完了しました！")
+  st.success("お疲れ様でした。以下の手順で結果CSVをダウンロードして提出してください。")
+
+  if not st.session_state.get("data_already_saved", False):
+    app_s = st.session_state.get("app_surveys", {})
+    con_s = st.session_state.get("control_surveys", {})
+
+    chat_logs = st.session_state.get("control_chat_history", [])
+    formatted_prompts = "\n---\n".join([
+        f"[{i+1}回目] 指示: {c['prompt']} / 応答: {c['response']}"
+        for i, c in enumerate(chat_logs)
+    ])
+
+    participant_id_val = st.session_state.get(
+        "participant_id", get_default_participant_id()
+    )
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    file_ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    new_data = {
+        "被験者ID": [participant_id_val],
+        "日時": [now_str],
+        "実施順序": [st.session_state.experiment_order],
+        "日常AI利用度": [st.session_state.get("ai_habit", 3)],
+        "ユーザーの立場": [st.session_state.get("current_role", "")],
+        "送信手段": [st.session_state.get("mode", "")],
+        "相手": [st.session_state.get("target", "")],
+        "要件": [st.session_state.get("requirement", "")],
+        "補足タグ": [st.session_state.get("combined_fragments_str", "")],
+        # 【システムありデータ】
+        "システムあり_時間_秒": [st.session_state.get("app_time_sec", 0)],
+        "システムあり_生成文章": [st.session_state.get("app_result_text", "")],
+        "システムあり_全体負担度": [app_s.get("全体負担度", 0)],
+        "システムあり_構成負担度": [app_s.get("構成負担度", 0)],
+        "システムあり_礼節負担度": [app_s.get("礼節負担度", 0)],
+        "システムあり_成果物満足度": [app_s.get("成果物満足度", 0)],
+        "システムあり_礼節満足度": [app_s.get("礼節満足度", 0)],
+        "システムあり_システム満足度": [app_s.get("システム満足度", 0)],
+        "システムあり_自由記述": [app_s.get("自由記述", "")],
+        # 【システムなし（自由記述・AIチャット）データ】
+        "システムなし_時間_秒": [st.session_state.get("control_time_sec", 0)],
+        "システムなし_チャット往復数": [len(chat_logs)],
+        "システムなし_入力プロンプト": [formatted_prompts],
+        "システムなし_作成文章": [st.session_state.get("control_result_text", "")],
+        "システムなし_全体負担度": [con_s.get("全体負担度", 0)],
+        "システムなし_構成負担度": [con_s.get("構成負担度", 0)],
+        "システムなし_礼節負担度": [con_s.get("礼節負担度", 0)],
+        "システムなし_成果物満足度": [con_s.get("成果物満足度", 0)],
+        "システムなし_礼節満足度": [con_s.get("礼節満足度", 0)],
+        "システムなし_システム満足度": [con_s.get("システム満足度", 0)],
+        "システムなし_AI利用度": [con_s.get("AI利用度_システムなし", 1)],
+        "システムなし_自由記述": [con_s.get("自由記述", "")],
+    }
+
+    df_new = pd.DataFrame(new_data)
+
+    # 被験者ごとの個別CSVデータ（メモリ上に保持）
+    csv_buf = io.StringIO()
+    df_new.to_csv(
+        csv_buf, index=False, encoding="utf-8-sig", quoting=csv.QUOTE_ALL
+    )
+    st.session_state.result_csv_bytes = csv_buf.getvalue().encode("utf-8-sig")
+    safe_id = "".join(
+        c if c.isalnum() or c in ("_", "-") else "_" for c in participant_id_val
+    )
+    st.session_state.result_csv_filename = f"experiment_{safe_id}_{file_ts}.csv"
+
+    # サーバー側にも参考として保存
+    csv_file = "experiment_results.csv"
+    if not os.path.exists(csv_file):
+      df_new.to_csv(
+          csv_file, index=False, encoding="utf-8-sig", quoting=csv.QUOTE_ALL
+      )
+    else:
+      df_new.to_csv(
+          csv_file,
+          mode="a",
+          header=False,
+          index=False,
+          encoding="utf-8-sig",
+          quoting=csv.QUOTE_ALL,
+      )
+
+    st.session_state.data_already_saved = True
+
+  st.write("---")
+  col1, col2 = st.columns(2)
+  with col1:
+    st.metric(
+        "⏱️ システムあり作成時間",
+        f"{st.session_state.get('app_time_sec', 0)} 秒",
+    )
+  with col2:
+    st.metric(
+        "⏱️ システムなし作成時間",
+        f"{st.session_state.get('control_time_sec', 0)} 秒",
+    )
+
+  st.write("---")
+  st.markdown("### 📤 結果CSVのダウンロードと提出")
+  st.info(
+      "1. 下のボタンを押してCSVファイルをPCに保存してください。\n"
+      "2. 保存したCSVファイルを指定の提出先（Googleフォーム・チャット等）にアップロードして完了です。"
+  )
+
+  if st.session_state.get("result_csv_bytes"):
+    st.download_button(
+        label="📥 自分の実験結果CSVをダウンロード",
+        data=st.session_state.result_csv_bytes,
+        file_name=st.session_state.result_csv_filename,
+        mime="text/csv",
+        type="primary",
+        use_container_width=True,
+        key="participant_result_download",
+    )
+
+  st.write("---")
+
+  if st.button("🔄 次の被験者へ（最初に戻る）"):
+    st.session_state.participant_id = get_default_participant_id()
+    st.session_state.start_time = None
+    st.session_state.app_time_sec = 0
+    st.session_state.control_time_sec = 0
+    st.session_state.app_result_text = ""
+    st.session_state.control_result_text = ""
+    st.session_state.app_surveys = {}
+    st.session_state.control_surveys = {}
+    st.session_state.reason_fragments = []
+    st.session_state.other_fragments = []
+    st.session_state.target = ""
+    st.session_state.requirement = ""
+    st.session_state.reason_counter += 1
+    st.session_state.other_counter += 1
+    st.session_state.ai_habit = 3
+    st.session_state.data_already_saved = False
+    st.session_state.result_csv_bytes = None
+    st.session_state.result_csv_filename = ""
+    st.session_state.stage = "start"
+    st.session_state.control_chat_history = []
+    st.session_state.app_revision_history = []
+    st.session_state.is_revising_app_text = False
+    st.rerun()
