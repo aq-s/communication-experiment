@@ -14,7 +14,7 @@ FIXED_ORDER = "app_first"
 
 # ★ GitHubにアップロードしたお題画像の Raw URL を貼り付けてください
 # 例: "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/topic_p1.png"
-TOPIC_IMAGE_URL = ""
+TOPIC_IMAGE_URL = "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question1.jpg"
 
 
 def get_gemini_api_key():
