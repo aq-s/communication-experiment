@@ -13,13 +13,13 @@ DEFAULT_PATTERN_ID = "P01"
 
 # ★ GitHubの images/question1.jpg 〜 question6.jpg の Raw URL を設定してください
 # 例: "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question1.jpg"
-RAW_IMAGE_URLS = {g
-    "question1.jpg”: "https://raw.githubusercontent.com/aq-s/communication-experiment/images/question1.jpg",
-    "question2.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/images/question2.jpg",
-    "question3.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/images/question3.jpg",
-    "question4.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/images/question4.jpg",
-    "question5.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/images/question5.jpg",
-    "question6.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/images/question6.jpg",
+RAW_IMAGE_URLS = {
+    "question1.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question1.jpg",
+    "question2.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question2.jpg",
+    "question3.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question3.jpg",
+    "question4.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question4.jpg",
+    "question5.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question5.jpg",
+    "question6.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question6.jpg",
 }
 
 
