@@ -623,6 +623,10 @@ elif st.session_state.stage == "app_result":
     if st.session_state.start_time is not None:
       elapsed = time.time() - st.session_state.start_time
       st.session_state.app_time_sec = round(elapsed, 1)
+    st.session_state.app_submitted_text = app_final_text
+      st.session_state.app_submit_area_nonce = (
+          st.session_state.get("app_submit_area_nonce", 0) + 1
+      )
     st.session_state.is_revising_app_text = False
     st.session_state.stage = "app_survey"
     st.rerun()
