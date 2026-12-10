@@ -9,8 +9,8 @@ import streamlit as st
 
 # --- 設定 ---
 DEBUG_MODE = False  # 本番APIを使うため False に設定
-DEFAULT_PATTERN_ID = "P01"
-GOOGLE_FORM_URL = ""  # 必要に応じて実験終了後のGoogleフォームURLを設定してください
+DEFAULT_PATTERN_ID = "4cje"
+GOOGLE_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSekARmTUFboDkoR2POSGtdjnpZgABLNCL_6pOeA-t1bMvm-sw/viewform?usp=header"  # 必要に応じて実験終了後のGoogleフォームURLを設定してください
 
 # ★ GitHubの images/question1.jpg 〜 question6.jpg の Raw URL を設定してください
 # 例: "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question1.jpg"
@@ -1036,9 +1036,9 @@ elif st.session_state.stage == "control_survey":
 # 最終ステップ：データ作成・CSVダウンロード ＆ 完了画面
 # =========================================================
 elif st.session_state.stage == "final_save":
-  st.subheader("🎉 すべての実験が完了しました！")
+  st.subheader("まだ終わっていません")
   st.success(
-      "お疲れ様でした。以下の手順で結果CSVをダウンロードして提出してください。"
+      "まだ終わっていません、以下の手順で結果CSVをダウンロードして提出してください。"
   )
 
   if not st.session_state.get("data_already_saved", False):
