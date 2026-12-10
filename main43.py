@@ -604,6 +604,15 @@ elif st.session_state.stage == "app_result":
         st.write(f"**修正 {idx} 回目の指示：** {rev['instruction']}")
 
   st.write("---")
+  st.markdown("#### 📝 最終提出する連絡文（システムなし条件と同様の提出欄）")
+  final_submit_key = f"app_final_submit_area_{st.session_state.app_submit_area_nonce}"
+  app_final_text = st.text_area(
+      "最終的な連絡文を入力してください（生成文を参考にしながら、自分の名前や必要な箇所を補完・調整してください）",
+      value="",
+      height=220,
+      key=final_submit_key,
+      placeholder="ここに最終提出する連絡文を入力してください。",
+  )  
 
   if st.button(
       "✅ この結果で確定する（システムありの計測終了＆アンケートへ）",
