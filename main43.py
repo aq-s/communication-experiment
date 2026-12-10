@@ -605,6 +605,7 @@ elif st.session_state.stage == "app_result":
 
   st.write("---")
   st.markdown("#### 📝 最終提出する連絡文（システムなし条件と同様の提出欄）")
+　nonce = st.session_state.get("app_submit_area_nonce", 0)
   final_submit_key = f"app_final_submit_area_{st.session_state.app_submit_area_nonce}"
   app_final_text = st.text_area(
       "最終的な連絡文を入力してください（生成文を参考にしながら、自分の名前や必要な箇所を補完・調整してください）",
