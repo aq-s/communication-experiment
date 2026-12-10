@@ -10,16 +10,29 @@ import streamlit as st
 # --- 設定 ---
 DEBUG_MODE = False  # 本番APIを使うため False に設定
 DEFAULT_PATTERN_ID = "P01"
+GOOGLE_FORM_URL = ""  # 必要に応じて実験終了後のGoogleフォームURLを設定してください
 
 # ★ GitHubの images/question1.jpg 〜 question6.jpg の Raw URL を設定してください
 # 例: "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question1.jpg"
 RAW_IMAGE_URLS = {
-    "question1.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question1.jpg",
-    "question2.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question2.jpg",
-    "question3.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question3.jpg",
-    "question4.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question4.jpg",
-    "question5.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question5.jpg",
-    "question6.jpg": "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question6.jpg",
+    "question1.jpg": (
+        "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question1.jpg"
+    ),
+    "question2.jpg": (
+        "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question2.jpg"
+    ),
+    "question3.jpg": (
+        "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question3.jpg"
+    ),
+    "question4.jpg": (
+        "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question4.jpg"
+    ),
+    "question5.jpg": (
+        "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question5.jpg"
+    ),
+    "question6.jpg": (
+        "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question6.jpg"
+    ),
 }
 
 
@@ -279,6 +292,10 @@ if "app_time_sec" not in st.session_state:
   st.session_state.app_time_sec = 0
 if "app_result_text" not in st.session_state:
   st.session_state.app_result_text = ""
+if "app_submitted_text" not in st.session_state:
+  st.session_state.app_submitted_text = ""
+if "app_submit_area_nonce" not in st.session_state:
+  st.session_state.app_submit_area_nonce = 0
 if "app_surveys" not in st.session_state:
   st.session_state.app_surveys = {}
 
@@ -605,15 +622,15 @@ elif st.session_state.stage == "app_result":
 
   st.write("---")
   st.markdown("#### 📝 最終提出する連絡文（システムなし条件と同様の提出欄）")
-　nonce = st.session_state.get("app_submit_area_nonce", 0)
-  final_submit_key = f"app_final_submit_area_{st.session_state.app_submit_area_nonce}"
+  nonce = st.session_state.get("app_submit_area_nonce", 0)
+  final_submit_key = f"app_final_submit_area_{nonce}"
   app_final_text = st.text_area(
       "最終的な連絡文を入力してください（生成文を参考にしながら、自分の名前や必要な箇所を補完・調整してください）",
       value="",
       height=220,
       key=final_submit_key,
       placeholder="ここに最終提出する連絡文を入力してください。",
-  )  
+  )
 
   if st.button(
       "✅ この結果で確定する（システムありの計測終了＆アンケートへ）",
@@ -624,9 +641,9 @@ elif st.session_state.stage == "app_result":
       elapsed = time.time() - st.session_state.start_time
       st.session_state.app_time_sec = round(elapsed, 1)
     st.session_state.app_submitted_text = app_final_text
-      st.session_state.app_submit_area_nonce = (
-          st.session_state.get("app_submit_area_nonce", 0) + 1
-      )
+    st.session_state.app_submit_area_nonce = (
+        st.session_state.get("app_submit_area_nonce", 0) + 1
+    )
     st.session_state.is_revising_app_text = False
     st.session_state.stage = "app_survey"
     st.rerun()
@@ -1057,6 +1074,9 @@ elif st.session_state.stage == "final_save":
         # 【システムありデータ】
         "システムあり_時間_秒": [st.session_state.get("app_time_sec", 0)],
         "システムあり_生成文章": [st.session_state.get("app_result_text", "")],
+        "システムあり_最終提出文章": [
+            st.session_state.get("app_submitted_text", "")
+        ],
         "システムあり_全体負担度": [app_s.get("全体負担度", 0)],
         "システムあり_構成負担度": [app_s.get("構成負担度", 0)],
         "システムあり_礼節負担度": [app_s.get("礼節負担度", 0)],
@@ -1124,46 +1144,29 @@ elif st.session_state.stage == "final_save":
     )
 
   st.write("---")
-  st.markdown("### 📤 結果CSVのダウンロードと提出")
-  st.info(
-      "1. 下のボタンを押してCSVファイルをPCに保存してください。\n"
-      "2. 保存したCSVファイルを指定の提出先（Googleフォーム・チャット等）にアップロードして完了です。"
-  )
-
+  st.markdown("#### 1. 結果CSVファイルのダウンロード")
   if st.session_state.get("result_csv_bytes"):
     st.download_button(
-        label="📥 自分の実験結果CSVをダウンロード",
+        label="📥 実験結果CSVをダウンロードする",
         data=st.session_state.result_csv_bytes,
-        file_name=st.session_state.result_csv_filename,
+        file_name=st.session_state.result_csv_filename or "experiment_result.csv",
         mime="text/csv",
         type="primary",
         use_container_width=True,
-        key="participant_result_download",
+        key="final_result_csv_download",
     )
+  else:
+    st.warning("CSVデータの生成が完了していません。")
 
   st.write("---")
-
-  if st.button("🔄 次の被験者へ（最初に戻る）"):
-    st.session_state.participant_id = get_default_participant_id()
-    st.session_state.start_time = None
-    st.session_state.app_time_sec = 0
-    st.session_state.control_time_sec = 0
-    st.session_state.app_result_text = ""
-    st.session_state.control_result_text = ""
-    st.session_state.app_surveys = {}
-    st.session_state.control_surveys = {}
-    st.session_state.reason_fragments = []
-    st.session_state.other_fragments = []
-    st.session_state.target = ""
-    st.session_state.requirement = ""
-    st.session_state.reason_counter += 1
-    st.session_state.other_counter += 1
-    st.session_state.ai_habit = 3
-    st.session_state.data_already_saved = False
-    st.session_state.result_csv_bytes = None
-    st.session_state.result_csv_filename = ""
-    st.session_state.stage = "start"
-    st.session_state.control_chat_history = []
-    st.session_state.app_revision_history = []
-    st.session_state.is_revising_app_text = False
-    st.rerun()
+  st.markdown("#### 2. Googleフォームからの提出")
+  if GOOGLE_FORM_URL:
+    st.link_button(
+        "🔗 Googleフォームを開いてCSVを提出する",
+        url=GOOGLE_FORM_URL,
+        use_container_width=True,
+    )
+  else:
+    st.info(
+        "GoogleフォームのURLが未設定です。コード上部の `GOOGLE_FORM_URL` にフォームのURLを設定してください。"
+    )
