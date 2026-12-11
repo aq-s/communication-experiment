@@ -135,7 +135,6 @@ def build_pattern_configs(image_urls: dict) -> dict:
 
 PATTERN_CONFIGS = build_pattern_configs(RAW_IMAGE_URLS)
 
-
 def resolve_pattern_id() -> tuple[str, bool]:
   """URLパラメータ ?pattern=P01〜P12 を解決し、(パターンID, フォールバックしたか) を返す"""
   raw_param = st.query_params.get("pattern", "")
@@ -146,20 +145,28 @@ def resolve_pattern_id() -> tuple[str, bool]:
     return normalized, False
   return DEFAULT_PATTERN_ID, True
 
+def get_gemini_api_key_by_slot() -> tuple[str, str]:
+  """URLパラメータ ?api=1,2,3... に応じてSecrets/環境変数からAPIキーを取得する"""
+  raw_api = st.query_params.get("api", "")
+  if isinstance(raw_api, list):
+    raw_api = raw_api[0] if raw_api else ""
+  slot = str(raw_api).strip().upper() or DEFAULT_API_SLOT
 
-def get_gemini_api_key():
-  """Streamlit Secrets または環境変数からAPIキーを取得する"""
+  # 例: GEMINI_API_KEY_1, GEMINI_API_KEY_2 ... を優先的に探す
+  secret_key_name = f"GEMINI_API_KEY_{slot}"
   try:
+    if secret_key_name in st.secrets and st.secrets[secret_key_name]:
+      return st.secrets[secret_key_name], slot
     if "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"]:
-      return st.secrets["GEMINI_API_KEY"]
+      return st.secrets["GEMINI_API_KEY"], f"{slot}(fallback:GEMINI_API_KEY)"
   except Exception:
     pass
-  return os.environ.get("GEMINI_API_KEY", "")
+
+  env_val = os.environ.get(secret_key_name) or os.environ.get("GEMINI_API_KEY", "")
+  return env_val, slot
 
 
-API_KEY = get_gemini_api_key()
-
-# クライアントの初期化（一番上で確実に定義する）
+API_KEY, active_api_slot = get_gemini_api_key_by_slot()
 try:
   client = genai.Client(api_key=API_KEY) if API_KEY else None
 except Exception:
