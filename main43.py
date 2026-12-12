@@ -345,7 +345,7 @@ def get_ai_response(prompt):
     for attempt in range(max_retries):
       try:
         response = client.models.generate_content(
-            model="gemini-2.5-flash", contents=prompt
+            model="gemini-3.5-flash-lite", contents=prompt
         )
         return response.text
       except Exception as e:
