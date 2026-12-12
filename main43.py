@@ -15,8 +15,8 @@ GOOGLE_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSekARmTUFboDkoR2POSG
 # ★ GitHubの images/question1.jpg 〜 question6.jpg の Raw URL を設定してください
 # 例: "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question1.jpg"
 RAW_IMAGE_URLS = {
-    "question7.jpg": (
-        "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question7.jpg"
+    "question1.jpg": (
+        "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question1.jpg"
     ),
     "question2.jpg": (
         "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question2.jpg"
@@ -38,7 +38,7 @@ RAW_IMAGE_URLS = {
 
 def build_pattern_configs(image_urls: dict) -> dict:
   """12通りのカウンターバランス対応表（P01〜P12）を構築する"""
-  q1 = image_urls.get("question7.jpg", "").strip()
+  q1 = image_urls.get("question1.jpg", "").strip()
   q2 = image_urls.get("question2.jpg", "").strip()
   q3 = image_urls.get("question3.jpg", "").strip()
   q4 = image_urls.get("question4.jpg", "").strip()
