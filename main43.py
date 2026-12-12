@@ -615,9 +615,6 @@ elif st.session_state.stage == "app_input":
 elif st.session_state.stage == "app_result":
   step_label = "【1/2】" if FIXED_ORDER == "app_first" else "【2/2】"
   st.subheader(f"{step_label} システムあり：生成結果の確認")
-  st.info(
-      "出力された文章を確認してください。このまま使う場合は「確定」、入力項目（理由・その他など）から直したい場合は「入力内容を変更する」、文章の表現や内容だけを直したい場合は「文章を修正する」を選んでください。"
-  )
 
   st.markdown("#### 生成された文章")
   st.write(st.session_state.app_result_text)
