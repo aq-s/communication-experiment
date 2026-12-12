@@ -15,7 +15,7 @@ GOOGLE_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSekARmTUFboDkoR2POSG
 # ★ GitHubの images/question1.jpg 〜 question6.jpg の Raw URL を設定してください
 # 例: "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question1.jpg"
 RAW_IMAGE_URLS = {
-    "question1.jpg": (
+    "question7.jpg": (
         "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question7.jpg"
     ),
     "question2.jpg": (
