@@ -383,7 +383,7 @@ if st.session_state.stage == "start":
   )
 
   participant_id_input = st.text_input(
-      "被験者ID（案内されたIDを入力してください。例：P01）",
+      "学籍番号を入力してください",
       value=st.session_state.participant_id,
       key="participant_id_input",
   )
