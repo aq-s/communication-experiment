@@ -16,7 +16,7 @@ GOOGLE_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSekARmTUFboDkoR2POSG
 # 例: "https://raw.githubusercontent.com/aq-s/communication-experiment/main/images/question1.jpg"
 RAW_IMAGE_URLS = {
     "question1.jpg": (
-        "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question1.jpg"
+        "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question7.jpg"
     ),
     "question2.jpg": (
         "https://raw.githubusercontent.com/aq-s/communication-experiment/main/question2.jpg"
