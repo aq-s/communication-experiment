@@ -620,7 +620,20 @@ elif st.session_state.stage == "app_input":
         """
 
     with st.spinner("Gemini APIで文章を生成中..."):
-      st.session_state.app_result_text = get_ai_response(initial_prompt)
+      generated_text = get_ai_response(initial_prompt)
+      st.session_state.app_result_text = generated_text
+
+    if not generated_text.startswith((
+        "エラー:",
+        "APIエラーが発生しました",
+    )):
+      input_summary = (
+          f"[初回生成] 立場:{current_role} / 手段:{st.session_state.mode} / "
+          f"相手:{st.session_state.target} / 要件:{st.session_state.requirement} / "
+          f"補足:{combined_fragments}"
+      )
+      record_system_interaction(input_summary, generated_text)
+
     st.session_state.stage = "app_result"
     st.rerun()
 
@@ -695,7 +708,7 @@ elif st.session_state.stage == "app_result":
     st.markdown("#### 🔄 生成された文章への修正指示")
     with st.form(key="app_revise_form", clear_on_submit=True):
       revision_instruction = st.text_area(
-          "どのように修正したいですか？（例：もう少し丁寧な敬語にして、代替日の候補を入れる形にして、箇条書きを減らして等）",
+          "どのように修正したいですか？",
           height=90,
       )
       revise_submit = st.form_submit_button(
@@ -719,6 +732,14 @@ elif st.session_state.stage == "app_result":
         """
         with st.spinner("修正指示を反映して再生成中..."):
           updated_text = get_ai_response(revise_prompt)
+
+        if not updated_text.startswith((
+            "エラー:",
+            "APIエラーが発生しました",
+        )):
+          record_system_interaction(
+              f"[修正指示] {revision_instruction}", updated_text
+          )
 
         st.session_state.app_revision_history.append({
             "instruction": revision_instruction,
@@ -1070,6 +1091,11 @@ elif st.session_state.stage == "final_save":
         f"[{i+1}回目] 指示: {c['prompt']} / 応答: {c['response']}"
         for i, c in enumerate(chat_logs)
     ])
+    sys_logs = st.session_state.get("sys_chat_history", [])
+    formatted_sys_logs = "\n---\n".join([
+        f"[{c['turn']}回目] 入力/指示: {c['user']} / 応答: {c['assistant']}"
+        for c in sys_logs
+    ])
 
     participant_id_val = st.session_state.get(
         "participant_id", get_default_participant_id()
@@ -1093,10 +1119,10 @@ elif st.session_state.stage == "final_save":
         "補足タグ": [st.session_state.get("combined_fragments_str", "")],
         # 【システムありデータ】
         "システムあり_時間_秒": [st.session_state.get("app_time_sec", 0)],
+        "システムあり_やり取り回数": [st.session_state.get("sys_turn_count", len(sys_logs))],
+        "システムあり_チャット履歴": [formatted_sys_logs],
         "システムあり_生成文章": [st.session_state.get("app_result_text", "")],
-        "システムあり_最終提出文章": [
-            st.session_state.get("app_submitted_text", "")
-        ],
+        "システムあり_最終提出文章": [st.session_state.get("app_submitted_text", "")],
         "システムあり_全体負担度": [app_s.get("全体負担度", 0)],
         "システムあり_構成負担度": [app_s.get("構成負担度", 0)],
         "システムあり_礼節負担度": [app_s.get("礼節負担度", 0)],
