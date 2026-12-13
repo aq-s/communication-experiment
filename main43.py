@@ -328,6 +328,10 @@ if "result_csv_bytes" not in st.session_state:
 if "result_csv_filename" not in st.session_state:
   st.session_state.result_csv_filename = ""
 
+if "sys_chat_history" not in st.session_state:
+  st.session_state.sys_chat_history = []
+if "sys_turn_count" not in st.session_state:
+  st.session_state.sys_turn_count = 0
 
 # --- API呼び出し用関数 ---
 def get_ai_response(prompt):
@@ -355,7 +359,19 @@ def get_ai_response(prompt):
             wait_sec *= 2
             continue
         return f"APIエラーが発生しました: {e}"
+          
+def record_system_interaction(user_input_summary: str, ai_output: str):
+  if "sys_chat_history" not in st.session_state:
+    st.session_state.sys_chat_history = []
+  if "sys_turn_count" not in st.session_state:
+    st.session_state.sys_turn_count = 0
 
+  st.session_state.sys_turn_count += 1
+  st.session_state.sys_chat_history.append({
+      "turn": st.session_state.sys_turn_count,
+      "user": user_input_summary,
+      "assistant": ai_output,
+  })
 
 # =========================================================
 # ステップ0: スタート画面（被験者ID入力 ＆ 事前アンケート）
