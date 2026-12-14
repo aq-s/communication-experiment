@@ -1022,7 +1022,7 @@ elif st.session_state.stage == "control_survey":
       key="cs5",
   )
   cs6 = st.slider(
-      "6. この環境（上部のAIチャットと本文作成欄）は、文章作成の助けになりましたか？"
+      "6. 上部のAIチャットと本文作成欄は、普段通りの使い心地・感覚で使えましたか？未使用なら１を選んでください"
       "（1: まったく助けにならなかった ～ 5: 大変助けになった）",
       1,
       5,
@@ -1030,7 +1030,7 @@ elif st.session_state.stage == "control_survey":
       key="cs6",
   )
   ai_usage_control = st.radio(
-      "7. 【追加質問】この条件（システムなし/自由記述・AIチャット）において、AIをどのように利用しましたか？",
+      "7. この条件において、AIチャットをどれほど活用して文章作成しましたか？",
       options=[1, 2, 3, 4],
       format_func=lambda x: {
           1: "1: AIをまったく使用しなかった（完全自力）",
